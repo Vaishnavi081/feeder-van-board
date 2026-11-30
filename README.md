@@ -2,6 +2,16 @@
 
 A mobile-friendly, lightweight web application built for rural commuters to log and track shared informal van schedules.
 
+Commuters can add a route, pickup stop, departure time, and optional vehicle details; browse the current day's board; confirm or report entries; and remove trips they submitted. Similar trips trigger a duplicate prompt. The app uses Flask, server-rendered templates with HTMX, and SQLite.
+
+## Run locally
+
+1. Create and activate a Python virtual environment.
+2. Run `pip install -r requirements.txt`.
+3. Run `python app.py` and open `http://localhost:5001`.
+
+The SQLite database is created as `local.db` in the working directory. It is for local development; use persistent storage for deployment. See `DEPLOY.md` for hosting guidance.
+
 ## Links
 - **Prototype Link:** https://feeder-van-board.onrender.com
 - **Github Link:** https://github.com/Vaishnavi081/feeder-van-board 

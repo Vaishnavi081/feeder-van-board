@@ -47,6 +47,9 @@ def init_db():
             timestamp INTEGER NOT NULL
         )
     ''')
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_trips_date_time ON trips(date, time)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_submits_device_time ON user_submits(deviceId, timestamp)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_actions_target ON user_actions(targetId)")
     conn.commit()
     conn.close()
 
@@ -124,10 +127,11 @@ class BoardAPI:
         
         # Clean up old limits
         conn.execute("DELETE FROM user_submits WHERE timestamp < ?", (one_hour_ago,))
+        conn.commit()
         
         count = conn.execute(
-            "SELECT COUNT(*) FROM user_submits WHERE deviceId = ?", 
-            (device_id,)
+            "SELECT COUNT(*) FROM user_submits WHERE deviceId = ? AND timestamp >= ?", 
+            (device_id, one_hour_ago)
         ).fetchone()[0]
         conn.close()
         
@@ -183,6 +187,22 @@ class BoardAPI:
 
     def have_i_confirmed(self, device_id: str, trip_id: str):
         return self._has_action(device_id, 'confirm', trip_id)
+
+    def actions_for_trips(self, device_id: str, trip_ids):
+        """Fetch a device's actions for the visible trips in one query."""
+        if not trip_ids:
+            return set()
+        placeholders = ','.join('?' for _ in trip_ids)
+        conn = get_db()
+        try:
+            rows = conn.execute(
+                f"SELECT action, targetId FROM user_actions WHERE deviceId = ? "
+                f"AND targetId IN ({placeholders})",
+                (device_id, *trip_ids),
+            ).fetchall()
+            return {(row['action'], row['targetId']) for row in rows}
+        finally:
+            conn.close()
 
     def confirm_trip(self, device_id: str, trip_id: str):
         if self.have_i_confirmed(device_id, trip_id):

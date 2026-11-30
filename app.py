@@ -61,11 +61,12 @@ def index():
     device_id = get_device_id()
     
     trips = db.Board.list_today()
+    actions = db.Board.actions_for_trips(device_id, [t['id'] for t in trips])
     
     # Process trips for view
     for t in trips:
-        t['already_confirmed'] = db.Board.have_i_confirmed(device_id, t['id'])
-        t['already_reported'] = db.Board.have_i_reported(device_id, t['id'])
+        t['already_confirmed'] = ('confirm', t['id']) in actions
+        t['already_reported'] = ('report', t['id']) in actions
         t['my_trip'] = (t.get('deviceId') == device_id)
     
     response = make_response(render_template(
@@ -89,9 +90,10 @@ def trips_partial():
     route_filter = request.args.get('route', 'all')
     device_id = get_device_id()
     trips = db.Board.list_today()
+    actions = db.Board.actions_for_trips(device_id, [t['id'] for t in trips])
     for t in trips:
-        t['already_confirmed'] = db.Board.have_i_confirmed(device_id, t['id'])
-        t['already_reported'] = db.Board.have_i_reported(device_id, t['id'])
+        t['already_confirmed'] = ('confirm', t['id']) in actions
+        t['already_reported'] = ('report', t['id']) in actions
         t['my_trip'] = (t.get('deviceId') == device_id)
         
     return render_template('partials/board.html', current_filter=route_filter, trips=trips)
