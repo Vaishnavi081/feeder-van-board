@@ -160,8 +160,8 @@ def submit():
                                    existing=dup, 
                                    form_data=request.form), 200
 
-    db.Board.submit_trip(route_id, landmark_id, time, vehicle_number, note, device_id)
-    db.Board.record_submit(device_id)
+    if db.Board.submit_trip(route_id, landmark_id, time, vehicle_number, note, device_id) is None:
+        return "<p class='form-msg error-banner'>⏳ You've logged 5 vans in the last hour. Please wait a bit before adding more.</p>", 400
     
     # Send a header to trigger client-side close of modal and toast
     resp = make_response(render_template('partials/board_updater.html'))

@@ -10,7 +10,7 @@ Commuters can add a route, pickup stop, departure time, and optional vehicle det
 2. Run `pip install -r requirements.txt`.
 3. Run `python app.py` and open `http://localhost:5001`.
 
-The SQLite database is created as `local.db` in the working directory. It is for local development; use persistent storage for deployment. See `DEPLOY.md` for hosting guidance.
+The SQLite database is created as `local.db` in the working directory. Submissions are limited to five per device per hour; confirmations and reports are recorded atomically. It is for local development; use persistent storage for deployment. See `DEPLOY.md` for hosting guidance.
 
 ## Links
 - **Prototype Link:** https://feeder-van-board.onrender.com

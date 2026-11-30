@@ -9,7 +9,7 @@ import json
 DB_PATH = 'local.db'
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -162,9 +162,29 @@ class BoardAPI:
             'lastConfirmedAt': int(time.time() * 1000),
             'deviceId': device_id
         }
-        self.backend.add_trip(self.today(), trip)
-        # Do NOT auto-confirm for submitter — they can tap the button themselves
-        return trip
+        conn = get_db()
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            cutoff = trip['createdAt'] - 60 * 60 * 1000
+            count = conn.execute(
+                'SELECT COUNT(*) FROM user_submits WHERE deviceId = ? AND timestamp >= ?',
+                (device_id, cutoff),
+            ).fetchone()[0]
+            if count >= 5:
+                return None
+            conn.execute('''INSERT INTO trips
+                (id, date, routeId, landmarkId, time, vehicleNumber, note,
+                 confirmCount, reportCount, createdAt, lastConfirmedAt, deviceId)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (trip['id'], self.today(), route_id, landmark_id, trip_time,
+                 trip['vehicleNumber'], trip['note'], 0, 0,
+                 trip['createdAt'], trip['lastConfirmedAt'], device_id))
+            conn.execute('INSERT INTO user_submits (deviceId, timestamp) VALUES (?, ?)',
+                         (device_id, trip['createdAt']))
+            conn.commit()
+            return trip
+        finally:
+            conn.close()
 
     def delete_trip(self, device_id: str, trip_id: str):
         """Delete a trip only if the requesting device originally submitted it."""
@@ -205,27 +225,36 @@ class BoardAPI:
             conn.close()
 
     def confirm_trip(self, device_id: str, trip_id: str):
-        if self.have_i_confirmed(device_id, trip_id):
-            return {"ok": False, "reason": "You've already confirmed this van."}
-        
-        t = self.backend.bump_confirm(self.today(), trip_id)
-        if t:
-            self._mark_action_by_me(device_id, 'confirm', trip_id)
-            return {"ok": True, "trip": t}
-        return {"ok": False, "reason": "Trip not found"}
+        return self._record_action(device_id, trip_id, 'confirm')
 
     def have_i_reported(self, device_id: str, trip_id: str):
         return self._has_action(device_id, 'report', trip_id)
 
     def report_trip(self, device_id: str, trip_id: str):
-        if self.have_i_reported(device_id, trip_id):
-            return {"ok": False, "reason": "You've already reported this listing."}
-        
-        t = self.backend.bump_report(self.today(), trip_id)
-        if t:
-            self._mark_action_by_me(device_id, 'report', trip_id)
-            return {"ok": True, "trip": t}
-        return {"ok": False, "reason": "Trip not found"}
+        return self._record_action(device_id, trip_id, 'report')
+
+    def _record_action(self, device_id, trip_id, action):
+        conn = get_db()
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            trip = conn.execute('SELECT * FROM trips WHERE id = ? AND date = ?',
+                                (trip_id, self.today())).fetchone()
+            if not trip:
+                return {'ok': False, 'reason': 'Trip not found'}
+            if action == 'confirm' and trip['deviceId'] == device_id:
+                return {'ok': False, 'reason': 'You cannot confirm a van you logged.'}
+            try:
+                conn.execute('INSERT INTO user_actions (deviceId, action, targetId, timestamp) VALUES (?, ?, ?, ?)',
+                             (device_id, action, trip_id, int(time.time() * 1000)))
+            except sqlite3.IntegrityError:
+                return {'ok': False, 'reason': "You've already " + ('confirmed this van.' if action == 'confirm' else 'reported this listing.')}
+            column = 'confirmCount' if action == 'confirm' else 'reportCount'
+            conn.execute(f'UPDATE trips SET {column} = {column} + 1, lastConfirmedAt = CASE WHEN ? = ? THEN ? ELSE lastConfirmedAt END WHERE id = ?',
+                         (action, 'confirm', int(time.time() * 1000), trip_id))
+            conn.commit()
+            return {'ok': True, 'trip': dict(conn.execute('SELECT * FROM trips WHERE id = ?', (trip_id,)).fetchone())}
+        finally:
+            conn.close()
 
     def find_likely_duplicate(self, route_id, landmark_id, trip_time):
         trips = self.list_today()
